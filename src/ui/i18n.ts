@@ -214,6 +214,13 @@ export function viewersText(viewers: number, lang: Lang): string {
   return `${viewers.toLocaleString(locale)} ${t("viewers", lang)}`;
 }
 
+/** The accessible name of a cluster button on the map: how many cameras it holds. */
+export function clusterLabel(count: number, lang: Lang): string {
+  const locale = lang === "ja" ? "ja-JP" : "en-US";
+  const n = count.toLocaleString(locale);
+  return lang === "ja" ? `${n} 台のカメラ` : `${n} ${count === 1 ? "camera" : "cameras"}`;
+}
+
 /** The notice after a camera is closed. Paired with an undo button. */
 export function closedNotice(name: string, lang: Lang): string {
   return lang === "ja" ? `「${name}」を閉じました` : `Closed ${name}`;

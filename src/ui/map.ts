@@ -6,14 +6,13 @@
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import "leaflet.markercluster";
-import "leaflet.markercluster/dist/MarkerCluster.css";
+import { MarkerClusterGroup } from "leaflet.markercluster";
 
 import type { Cam, PublicCamState } from "../domain/cams";
 import { coalesced } from "../domain/coalesce";
 import { coveringZoom, INITIAL_VIEW, type MapViewport } from "../domain/mapView";
 import { nightPolygon, terminatorLine } from "../domain/terminator";
-import { camName } from "./i18n";
+import { camName, clusterLabel } from "./i18n";
 import { pinHtml } from "./pin";
 import type { Lang } from "../domain/weather";
 
@@ -97,9 +96,15 @@ export function createMapView(
     interactive: false,
   }).addTo(map);
 
-  const cluster = L.markerClusterGroup({
+  let currentLang = lang;
+
+  // markercluster 2 animates in script, so there is no stylesheet to import; the default icon
+  // styles (MarkerCluster.Default.css) are not needed because iconCreateFunction draws our own.
+  const cluster = new MarkerClusterGroup({
     maxClusterRadius: 44,
     showCoverageOnHover: false,
+    // The cluster is a button named for screen readers; the default name is English ("N markers").
+    clusterLabel: (group) => clusterLabel(group.getChildCount(), currentLang),
     iconCreateFunction: (group) => {
       const children = group.getAllChildMarkers();
       const live = children.some((m) => m.options.icon?.options.className === "is-live");
@@ -110,12 +115,13 @@ export function createMapView(
       });
     },
   });
-  map.addLayer(cluster);
+  // markercluster 2 ships types written for Leaflet 2, which do not line up with @types/leaflet
+  // 1.9 at the Layer boundary; at runtime it supports Leaflet 1.9 (its README), so cast there only.
+  map.addLayer(cluster as unknown as L.Layer);
 
   const markers = new Map<string, L.Marker>();
   let states: ReadonlyMap<string, PublicCamState> = new Map();
   let selected: ReadonlySet<string> = new Set();
-  let currentLang = lang;
   let visible: readonly Cam[] = cams;
 
   function iconFor(cam: Cam): L.DivIcon {
