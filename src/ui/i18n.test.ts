@@ -1,4 +1,4 @@
-import { closedNotice, countryName, liveDialCaption, t, viewersText } from "./i18n";
+import { closedNotice, clusterLabel, countryName, liveDialCaption, t, viewersText } from "./i18n";
 
 describe("liveDialCaption", () => {
   it("puts the live count and the full catalog side by side when not filtered", () => {
@@ -106,5 +106,13 @@ describe("countryName", () => {
     expect(countryName("FR", "ja")).toBe("FR");
     vi.stubGlobal("Intl", { ...Intl, DisplayNames: original });
     vi.unstubAllGlobals();
+  });
+});
+
+describe("clusterLabel", () => {
+  it("names a map cluster by how many cameras it holds, grouped in the UI language", () => {
+    expect(clusterLabel(1_234, "ja")).toBe("1,234 台のカメラ");
+    expect(clusterLabel(1_234, "en")).toBe("1,234 cameras");
+    expect(clusterLabel(1, "en")).toBe("1 camera");
   });
 });
