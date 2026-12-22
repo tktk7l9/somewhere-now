@@ -21,7 +21,7 @@ import { createNotice } from "./ui/notice";
 import type { GlobeView } from "./ui/globe";
 import { createMapView } from "./ui/map";
 import { mountPinLegend } from "./ui/pin";
-import { createPanel } from "./ui/panel";
+import { createPanel, type EmptyReason } from "./ui/panel";
 import { attachPanelResize } from "./ui/panelResize";
 import { attachPanelSheet, type PanelSheetHandle } from "./ui/panelSheet";
 import { createWall } from "./ui/wall";
@@ -139,6 +139,9 @@ export function startApp(root: HTMLElement): void {
   let soundOn = readStored(SOUND_KEY) === "on";
   let locateStatus: LocateStatus = "idle";
   let statesReady: "loading" | "unavailable" | "ready" = "loading";
+  /** Version of the live state on screen. The Worker replaces it every 10 minutes. */
+  let statesVersion: string | null = null;
+  let camsReady: "loading" | "failed" | "ready" = "loading";
   // Whether the filter row is open. Meaningful only on narrow screens (on wide screens CSS
   // always shows it open). Not carried in the URL — it is not state to share, but a local convenience.
   let filtersOpen = false;
@@ -349,6 +352,7 @@ export function startApp(root: HTMLElement): void {
       if (!view.watching) focusCam(nearest);
     },
     onClearFilters: clearFilters,
+    onReload: () => void loadCams(),
   });
 
   const panelResize = attachPanelResize({
@@ -430,6 +434,7 @@ export function startApp(root: HTMLElement): void {
       if (cam === null) {
         // Pressing it and seeing nothing happen reads as broken (SHIG 55, 58).
         const reason = emptyPickReason(cams.length, view);
+        if (reason === "notLoaded") void loadCams();
         const key = reason === "notLoaded" ? "camsNotLoaded" : reason === "noMatch" ? "noMatchShort" : "noLive";
         notice.show(
           t(key, view.lang),
@@ -521,7 +526,7 @@ export function startApp(root: HTMLElement): void {
   // the user collapsed it.
   let gripFocus: string | undefined;
 
-  function paintSheetGrip(open: readonly Cam[], idle: "sheetIdle" | "sheetIdleWatching" | "noMatchShort"): void {
+  function paintSheetGrip(open: readonly Cam[], idle: "sheetIdle" | "sheetIdleWatching" | "noMatchShort" | "camsFailedShort"): void {
     const focused = open[0];
     sheet?.setLabel(focused ? camName(focused.name, view.lang) : t(idle, view.lang));
     const focusedId = focused?.id;
@@ -570,11 +575,13 @@ export function startApp(root: HTMLElement): void {
     // on: nothing matches, or the list (not the map) is the place to pick from (SHIG 55, 59).
     paintSheetGrip(
       open,
-      cams.length > 0 && visible.length === 0
-        ? "noMatchShort"
-        : watchingOpen
-          ? "sheetIdleWatching"
-          : "sheetIdle",
+      camsReady === "failed"
+        ? "camsFailedShort"
+        : cams.length > 0 && visible.length === 0
+          ? "noMatchShort"
+          : watchingOpen
+            ? "sheetIdleWatching"
+            : "sheetIdle",
     );
     const mode = wallOpen
       ? "wall"
@@ -609,6 +616,12 @@ export function startApp(root: HTMLElement): void {
     paintDial();
     mountPinLegend(legendEl, view.lang);
 
+    /** Why the panel has nothing to show; `idle` when nothing is in the way of picking. */
+    const emptyReason = (idle: "none" | "watching"): EmptyReason => {
+      if (camsReady === "failed") return "notLoaded";
+      return camsReady === "ready" && visible.length === 0 ? "noMatch" : idle;
+    };
+
     if (wallOpen) {
       // The panel is collapsed (CSS). Its content is emptied too so the same stream is not played twice.
       watchingList.teardown();
@@ -623,20 +636,21 @@ export function startApp(root: HTMLElement): void {
         lang: view.lang,
         now,
         states,
-        ready: statesReady,
+        // Without the camera list there is nothing to rank yet, whatever the live state says.
+        ready: camsReady === "ready" ? statesReady : "loading",
         // liveOnly is left out: the list holds only live places anyway.
         filtered: activeFilterCount({ ...view, liveOnly: false }) > 0,
       });
       panel.update(
         open,
         panelCtx(),
-        open.length > 0 ? "none" : visible.length === 0 ? "noMatch" : "watching",
+        open.length > 0 ? "none" : emptyReason("watching"),
       );
       return;
     }
 
     watchingList.teardown();
-    panel.update(open, panelCtx(), visible.length === 0 ? "noMatch" : "none");
+    panel.update(open, panelCtx(), emptyReason("none"));
   }
 
   async function pullStates(): Promise<void> {
@@ -648,15 +662,29 @@ export function startApp(root: HTMLElement): void {
       }
       return;
     }
+    // The same version again: nothing to redraw, and a camera the player found unplayable keeps
+    // its mark until the server has checked again.
+    if (statesReady === "ready" && payload.updatedAt === statesVersion) return;
     statesReady = "ready";
+    statesVersion = payload.updatedAt;
     states = new Map(Object.entries(payload.cams));
     render();
   }
 
   // Place the pins when the master arrives. Until then only the map is shown.
+  let camsRequest: Promise<readonly Cam[]> | null = null;
   async function loadCams(): Promise<void> {
-    const loaded = await fetchCams();
-    if (loaded.length === 0) return;
+    if (camsReady === "ready" || camsRequest !== null) return;
+    camsRequest = fetchCams();
+    const loaded = await camsRequest;
+    camsRequest = null;
+    if (loaded.length === 0) {
+      // Used to end here in silence, with an empty map until the page was reloaded.
+      camsReady = "failed";
+      render();
+      return;
+    }
+    camsReady = "ready";
     cams = loaded;
     byId = new Map(loaded.map((cam) => [cam.id, cam]));
     broadcasts = broadcastIds(loaded);
@@ -712,7 +740,20 @@ export function startApp(root: HTMLElement): void {
     render();
   });
 
-  everyWhileVisible(STATE_POLL_MS, () => void pullStates());
+  everyWhileVisible(STATE_POLL_MS, () => {
+    void pullStates();
+    if (camsReady === "failed") void loadCams();
+  });
+  addEventListener("online", () => {
+    if (camsReady === "failed") void loadCams();
+  });
+
+  // A favorite added in another tab would otherwise be lost the next time this one saves its list.
+  addEventListener("storage", (event) => {
+    if (event.key !== FAVORITES_KEY) return;
+    favorites = decodeFavorites(event.newValue);
+    render();
+  });
 
   // The opened filters hang over the map, so collapse them when the map is touched.
   // On wide screens the row is always shown, so even when this fires nothing moves.

@@ -9,7 +9,7 @@ import "leaflet/dist/leaflet.css";
 import { MarkerClusterGroup } from "leaflet.markercluster";
 
 import type { Cam, PublicCamState } from "../domain/cams";
-import { coalesced } from "../domain/coalesce";
+import { coalesced, sameItems } from "../domain/coalesce";
 import { coveringZoom, INITIAL_VIEW, type MapViewport } from "../domain/mapView";
 import { nightPolygon, terminatorLine } from "../domain/terminator";
 import { camName, clusterLabel } from "./i18n";
@@ -119,7 +119,7 @@ export function createMapView(
   // 1.9 at the Layer boundary; at runtime it supports Leaflet 1.9 (its README), so cast there only.
   map.addLayer(cluster as unknown as L.Layer);
 
-  const markers = new Map<string, L.Marker>();
+  const markers = new Map<string, { cam: Cam; marker: L.Marker }>();
   let states: ReadonlyMap<string, PublicCamState> = new Map();
   let selected: ReadonlySet<string> = new Set();
   let visible: readonly Cam[] = cams;
@@ -145,7 +145,7 @@ export function createMapView(
   function focusedCamId(): string | undefined {
     const active = document.activeElement;
     if (active === null) return undefined;
-    for (const [id, marker] of markers) if (marker.getElement() === active) return id;
+    for (const [id, { marker }] of markers) if (marker.getElement() === active) return id;
     return undefined;
   }
 
@@ -177,11 +177,11 @@ export function createMapView(
         (event as L.LeafletKeyboardEvent).originalEvent.preventDefault();
         onSelect(cam.id);
       });
-      markers.set(cam.id, marker);
+      markers.set(cam.id, { cam, marker });
       batch.push(marker);
     }
     cluster.addLayers(batch);
-    if (refocus !== undefined) markers.get(refocus)?.getElement()?.focus({ preventScroll: true });
+    if (refocus !== undefined) markers.get(refocus)?.marker.getElement()?.focus({ preventScroll: true });
   }
 
   render();
@@ -219,34 +219,47 @@ export function createMapView(
   }
 
   function fly(lat: number, lng: number, zoom: number): void {
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // No flight under prefers-reduced-motion, and none while the map is hidden behind the globe:
+    // flyTo has no size to animate over there and throws "Invalid LatLng (NaN, NaN)" on every
+    // frame ("Where I am" on the globe after a window resize).
+    const still =
+      container.clientWidth === 0 || matchMedia("(prefers-reduced-motion: reduce)").matches;
     const target = aimAt(lat, lng, zoom);
-    if (reduced) map.setView(target, zoom);
+    if (still) map.setView(target, zoom, { animate: false });
     else map.flyTo(target, zoom, { duration: 0.8 });
   }
 
   return {
+    // Every screen update calls all the setters. Rebuilding 5,700 pins freezes a phone for a
+    // moment and folds an opened-up cluster, so it happens only when something changed: the clock
+    // tick, the sound switch and a favorite leave the pins alone.
     setStates(next) {
+      if (next === states) return;
       states = next;
       requestRender();
     },
     setVisible(next) {
+      if (sameItems(visible, next)) return;
       visible = next;
       requestRender();
     },
     setSelected(camIds) {
-      selected = new Set(camIds);
-      requestRender();
+      const next = new Set(camIds);
+      const changed = [...selected, ...next].filter((id) => selected.has(id) !== next.has(id));
+      selected = next;
+      // Only the pins that gain or lose the ring are repainted, in place.
+      for (const id of changed) {
+        const entry = markers.get(id);
+        if (entry !== undefined) entry.marker.setIcon(iconFor(entry.cam));
+      }
     },
     setLang(next) {
+      if (next === currentLang) return;
       currentLang = next;
       requestRender();
     },
     focus(cam) {
-      const zoom = Math.max(map.getZoom(), 6);
-      // Same rule as goTo: no flight under prefers-reduced-motion.
-      if (matchMedia("(prefers-reduced-motion: reduce)").matches) map.setView(aimAt(cam.lat, cam.lng, zoom), zoom);
-      else map.flyTo(aimAt(cam.lat, cam.lng, zoom), zoom, { duration: 0.8 });
+      fly(cam.lat, cam.lng, Math.max(map.getZoom(), 6));
     },
     goTo(view) {
       const [lat, lng] = view.center;

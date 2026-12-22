@@ -136,6 +136,12 @@ const STRINGS = {
     ja: "カメラの一覧をまだ読み込めていません。少し待ってからもう一度押してください。",
     en: "The camera list has not loaded yet. Wait a moment and try again.",
   },
+  camsFailed: {
+    ja: "カメラの一覧を読み込めませんでした。通信の状態を確かめて、もう一度読み込んでください。",
+    en: "Could not load the camera list. Check your connection and try again.",
+  },
+  camsFailedShort: { ja: "カメラの一覧を読み込めませんでした", en: "Could not load the camera list" },
+  reload: { ja: "もう一度読み込む", en: "Try again" },
   noMatchShort: { ja: "条件に合うカメラがありません", en: "No cameras match" },
   clearFilters: { ja: "絞り込みを解除", en: "Clear filters" },
   /** Shown beside "絞り込み N" on narrow screens, where the full label would wrap the row. */

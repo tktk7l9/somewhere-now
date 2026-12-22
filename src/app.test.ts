@@ -348,6 +348,18 @@ describe("startApp", () => {
     expect(map.setVisible).toHaveBeenLastCalledWith([TOKYO]);
   });
 
+  it("takes over favorites changed in another tab instead of overwriting them", async () => {
+    const user = userEvent.setup();
+    await start({ url: "/?cam=tokyo" });
+    const stored = JSON.stringify({ v: 1, ids: ["nairobi"] });
+    localStorage.setItem("somewhere-now:favorites", stored);
+    window.dispatchEvent(new StorageEvent("storage", { key: "somewhere-now:favorites", newValue: stored }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "another-app", newValue: null }));
+
+    await user.click(await within(panel()).findByRole("button", { name: "お気に入り" }));
+    expect(JSON.parse(localStorage.getItem("somewhere-now:favorites")!).ids).toEqual(["nairobi", "tokyo"]);
+  });
+
   it("keeps working when local storage throws", async () => {
     const user = userEvent.setup();
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
@@ -471,6 +483,31 @@ describe("startApp", () => {
       await user.click(screen.getByRole("button", { name: "どこかへ連れてって" }));
       expect(within(noticeBox()).getByRole("status").textContent).toMatch(/まだ読み込めていません/);
       expect(location.search).toBe("");
+    });
+
+    it("offers to load the list again when it failed, and places the cameras once it arrives", async () => {
+      const user = userEvent.setup();
+      const { map } = await start({ url: "/?cam=tokyo", cams: [] });
+      expect(await within(panel()).findByText(/カメラの一覧を読み込めませんでした。/)).toBeTruthy();
+      expect(screen.getByRole("button", { name: /— カメラの一覧を読み込めませんでした/ })).toBeTruthy();
+
+      fakes.api.fetchCams.mockResolvedValue(ALL_CAMS);
+      await user.click(within(panel()).getByRole("button", { name: "もう一度読み込む" }));
+      expect(await within(panel()).findByRole("heading", { name: "東京の交差点" })).toBeTruthy();
+      expect(map.setVisible.mock.lastCall![0]).toHaveLength(ALL_CAMS.length);
+    });
+
+    it("loads a failed list again by itself when the connection returns", async () => {
+      await start({ cams: [] });
+      await within(panel()).findByText(/カメラの一覧を読み込めませんでした。/);
+      const asked = fakes.api.fetchCams.mock.calls.length;
+      fakes.api.fetchCams.mockResolvedValue(ALL_CAMS);
+      window.dispatchEvent(new Event("online"));
+      expect(await within(dial()).findByText("/ 5")).toBeTruthy();
+      expect(fakes.api.fetchCams.mock.calls.length).toBe(asked + 1);
+      // Nothing left to load: a later reconnect asks for nothing.
+      window.dispatchEvent(new Event("online"));
+      expect(fakes.api.fetchCams.mock.calls.length).toBe(asked + 1);
     });
 
     it("offers to clear filters that match nothing", async () => {
@@ -922,6 +959,31 @@ describe("startApp", () => {
 
       vi.advanceTimersByTime(120_000);
       expect(fakes.api.fetchCamStates.mock.calls.length).toBe(polls + 2);
+    });
+
+    it("loads a failed camera list again with the next poll", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      await start({ cams: [] });
+      const asked = fakes.api.fetchCams.mock.calls.length;
+      vi.advanceTimersByTime(120_000);
+      expect(fakes.api.fetchCams.mock.calls.length).toBe(asked + 1);
+    });
+
+    it("redraws only when the server has a newer state", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const { map } = await start();
+      const drawn = map.setStates.mock.lastCall![0];
+
+      vi.advanceTimersByTime(120_000);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(map.setStates.mock.lastCall![0]).toBe(drawn);
+
+      fakes.api.fetchCamStates.mockResolvedValue({ updatedAt: "2026-06-01T00:10:00Z", cams: { tokyo: live(1) } });
+      vi.advanceTimersByTime(120_000);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(map.setStates.mock.lastCall![0].get("tokyo")).toEqual(live(1));
     });
 
     it("keeps the last live state when a later poll fails", async () => {

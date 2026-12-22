@@ -207,6 +207,17 @@ describe("fetch", () => {
     expect(await res.text()).toBe("");
   });
 
+  it("answers 304 to the weak form of the tag, which is what browsers hold after compression", async () => {
+    const { kv } = memoryKvWithMeta({ [PUBLIC_KEY]: '{"updatedAt":"2026-10-06T00:00:00.000Z","cams":{}}' });
+    const status = async (tag: string): Promise<number> => {
+      const req = new Request("https://example.test/api/cams", { headers: { "if-none-match": tag } });
+      return (await runFetch(req, { CAM_STATE: kv })).status;
+    };
+    expect(await status('W/"2026-10-06T00:00:00.000Z"')).toBe(304);
+    expect(await status('"older", W/"2026-10-06T00:00:00.000Z"')).toBe(304);
+    expect(await status('W/"2026-10-05T00:00:00.000Z"')).toBe(200);
+  });
+
   it("rejects every method but GET on /api/cams without touching KV", async () => {
     const { kv, puts } = memoryKvWithMeta();
     for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {

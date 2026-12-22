@@ -10,12 +10,15 @@
 import type { GeoJSONSource, StyleSpecification } from "maplibre-gl";
 
 import type { Cam, PublicCamState } from "../domain/cams";
-import { coalesced } from "../domain/coalesce";
+import { coalesced, sameItems } from "../domain/coalesce";
 import { GLOBE_MIN_ZOOM, globeZoomFor, INITIAL_VIEW, type MapViewport } from "../domain/mapView";
 import { nightPolygonGeoJSON, terminatorLineGeoJSON } from "../domain/terminator";
 import type { Lang } from "../domain/weather";
 import { globeStyle, LABEL_LAYER_IDS, placeNameField, type GlobeStyleJson } from "./globeStyle";
 import { t } from "./i18n";
+
+/** The layers a camera is drawn on: the dot, and the glow around a live one. */
+const PIN_LAYER_IDS = ["cams-point", "cams-glow"];
 
 export interface GlobeView {
   setStates(states: ReadonlyMap<string, PublicCamState>): void;
@@ -229,18 +232,17 @@ function mountGlobe(
     map.triggerRepaint();
   }
 
-  map.on("click", "cams-point", (event) => {
+  // One listener over both layers. With one per layer, a press on a live pin (dot and glow) ran
+  // onSelect twice: the camera opened and closed again, or a neighbour's glow closed it instead.
+  // features[0] is the topmost hit, so the dot wins over the glow.
+  map.on("click", PIN_LAYER_IDS, (event) => {
     const id = event.features?.[0]?.properties?.["id"];
     if (typeof id === "string") onSelect(id);
   });
-  map.on("click", "cams-glow", (event) => {
-    const id = event.features?.[0]?.properties?.["id"];
-    if (typeof id === "string") onSelect(id);
-  });
-  map.on("mouseenter", "cams-point", () => {
+  map.on("mouseenter", PIN_LAYER_IDS, () => {
     map.getCanvas().style.cursor = "pointer";
   });
-  map.on("mouseleave", "cams-point", () => {
+  map.on("mouseleave", PIN_LAYER_IDS, () => {
     map.getCanvas().style.cursor = "";
   });
 
@@ -253,19 +255,25 @@ function mountGlobe(
   });
 
   return {
+    // Every screen update calls all the setters. Without a change there is nothing to repaint, so
+    // the clock tick does not send 5,700 points to the worker again.
     setStates(next) {
+      if (next === states) return;
       states = next;
       requestPaint();
     },
     setVisible(next) {
+      if (sameItems(visible, next)) return;
       visible = next;
       requestPaint();
     },
     setSelected(camIds) {
+      if (sameItems([...selected], camIds)) return;
       selected = new Set(camIds);
       requestPaint();
     },
     setLang(next) {
+      if (next === currentLang) return;
       currentLang = next;
       if (failed) createUnsupportedView(container, currentLang);
       else {

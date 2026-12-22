@@ -5,10 +5,12 @@
 
 import type { Cam, PublicCamState } from "../domain/cams";
 import { canPlay, resolvedVideoId, youtubeLink } from "../domain/cams";
+import { focusWasLost } from "../domain/focus";
 import { formatLocalTime, utcOffsetLabel } from "../domain/localTime";
-import { weatherIcon, weatherLabel, type Lang } from "../domain/weather";
+import { weatherIcon, weatherLabel, type Lang, type Weather } from "../domain/weather";
 import { fetchPlaceOverview, fetchWeather } from "../api/client";
 import { camName, categoryLabel, countryName, statusLabel, t, viewersText } from "./i18n";
+import { keyed, rebuildKeepingFocus } from "./keepFocus";
 import { mountPinLegend } from "./pin";
 import { createFallback, mountPlayer, type PlayerHandle } from "./player";
 
@@ -22,6 +24,8 @@ export interface PanelHandlers {
   onWatchNearest(camId: string): void;
   /** The way out of an empty result: turns every filter off (SHIG 55, 60). */
   onClearFilters(): void;
+  /** Asks for the camera list again after it failed to load. */
+  onReload(): void;
 }
 
 export interface PanelContext {
@@ -39,7 +43,7 @@ export interface PanelContext {
 }
 
 /** A distinction for telling the reason apart when nothing can be shown. */
-export type EmptyReason = "none" | "noMatch" | "watching";
+export type EmptyReason = "none" | "noMatch" | "watching" | "notLoaded";
 
 interface Card {
   root: HTMLElement;
@@ -58,17 +62,24 @@ interface Card {
   actions: HTMLElement;
   player: PlayerHandle | null;
   overviewKey: string;
+  /** The last weather that arrived, shown until a newer one does. */
+  weather: Weather | null;
 }
 
 /** The surface when nothing is selected. Holds only what to do next and how to read the pins. */
-function emptyState(reason: EmptyReason, lang: Lang, onClearFilters: () => void): HTMLElement {
+function emptyState(reason: EmptyReason, lang: Lang, handlers: PanelHandlers): HTMLElement {
   const el = document.createElement("div");
   el.className = "panel__empty";
 
-  if (reason === "noMatch") {
+  if (reason === "noMatch" || reason === "notLoaded") {
     const p = document.createElement("p");
-    p.textContent = t("noMatch", lang);
-    el.append(p, chip(t("clearFilters", lang), onClearFilters));
+    p.textContent = t(reason === "noMatch" ? "noMatch" : "camsFailed", lang);
+    el.append(
+      p,
+      reason === "noMatch"
+        ? chip(t("clearFilters", lang), () => handlers.onClearFilters())
+        : chip(t("reload", lang), () => handlers.onReload()),
+    );
     return el;
   }
 
@@ -112,6 +123,10 @@ export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
   container.append(scroll);
 
   let current: { camId: string; card: Card } | null = null;
+  /** The cameras of the last update, to tell a switch of the lead from a close. */
+  let shown: readonly string[] = [];
+  /** What the empty surface currently says, so a redraw leaves an unchanged one alone. */
+  let emptyKey = "";
 
   function buildCard(cam: Cam, ctx: PanelContext, focused: boolean): Card {
     const root = document.createElement("article");
@@ -127,6 +142,8 @@ export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
     const title = document.createElement("h2");
     title.className = "card__title";
     title.textContent = camName(cam.name, ctx.lang);
+    // Reachable by script only: focus lands here when the lead is switched (see update).
+    title.tabIndex = -1;
 
     const sub = document.createElement("p");
     sub.className = "card__sub";
@@ -158,6 +175,7 @@ export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
       actions,
       player: null,
       overviewKey: "",
+      weather: null,
     };
     syncFrame(card, cam, ctx, focused);
     return card;
@@ -246,11 +264,17 @@ export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
 
     const weatherSlot = document.createElement("span");
     card.readout.append(weatherSlot);
-    void fetchWeather(cam.lat, cam.lng).then((weather) => {
-      if (weather === null || !weatherSlot.isConnected) return;
+    const paintWeather = (weather: Weather): void => {
       weatherSlot.textContent =
         `${weatherIcon(weather.code, weather.isDay)} ` +
         `${weatherLabel(weather.code, ctx.lang)} ${Math.round(weather.temperatureC)}°C`;
+    };
+    // The previous reading stays up while a fresh one is on its way, or the line would blink.
+    if (card.weather !== null) paintWeather(card.weather);
+    void fetchWeather(cam.lat, cam.lng).then((weather) => {
+      if (weather === null) return;
+      card.weather = weather;
+      if (weatherSlot.isConnected) paintWeather(weather);
     });
   }
 
@@ -319,8 +343,8 @@ export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
 
     row.append(dot, name, statusText, clock);
     row.append(
-      chip(t("focusThis", ctx.lang), () => handlers.onFocus(cam.id)),
-      chip(t("removeFromView", ctx.lang), () => handlers.onClose(cam.id)),
+      keyed(chip(t("focusThis", ctx.lang), () => handlers.onFocus(cam.id)), `lead:${cam.id}`),
+      keyed(chip(t("removeFromView", ctx.lang), () => handlers.onClose(cam.id)), `close:${cam.id}`),
     );
     return row;
   }
@@ -339,15 +363,35 @@ export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
     // does not close the camera instead (SHIG 16, 13).
     const close = chip(t("removeFromView", ctx.lang), () => handlers.onClose(cam.id));
     close.classList.add("chip--close");
-    // With no player there is nothing for the sound toggle to act on (SHIG 1).
-    card.actions.replaceChildren(
-      ...(card.player === null
-        ? []
-        : [chip(t("soundOn", ctx.lang), handlers.onToggleSound, ctx.soundOn)]),
-      chip(t("favorite", ctx.lang), () => handlers.onToggleFavorite(cam.id), favorited),
-      link,
-      close,
+    rebuildKeepingFocus(card.actions, () =>
+      card.actions.replaceChildren(
+        // With no player there is nothing for the sound toggle to act on (SHIG 1).
+        ...(card.player === null
+          ? []
+          : [keyed(chip(t("soundOn", ctx.lang), handlers.onToggleSound, ctx.soundOn), "sound")]),
+        keyed(
+          chip(t("favorite", ctx.lang), () => handlers.onToggleFavorite(cam.id), favorited),
+          "favorite",
+        ),
+        keyed(link, "youtube"),
+        keyed(close, "close"),
+      ),
     );
+  }
+
+  function paintList(rest: readonly Cam[], ctx: PanelContext): void {
+    if (rest.length === 0) {
+      listHost.replaceChildren();
+      return;
+    }
+    const list = document.createElement("section");
+    list.className = "openlist";
+    const heading = document.createElement("h3");
+    heading.className = "openlist__title";
+    heading.textContent = t("alsoOpen", ctx.lang);
+    list.append(heading);
+    for (const cam of rest) list.append(buildRow(cam, ctx));
+    rebuildKeepingFocus(listHost, () => listHost.replaceChildren(list));
   }
 
   return {
@@ -355,17 +399,22 @@ export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
     scroll,
     update(selected: readonly Cam[], ctx: PanelContext, emptyReason: EmptyReason = "none"): void {
       const focused = selected[0];
+      const before = shown;
+      shown = selected.map((cam) => cam.id);
 
       if (focused === undefined) {
-        if (current !== null) {
-          current.card.player?.destroy();
-          current = null;
-        }
-        cardHost.replaceChildren(emptyState(emptyReason, ctx.lang, handlers.onClearFilters));
+        const key = `${emptyReason}:${ctx.lang}`;
+        if (current === null && emptyKey === key) return;
+        current?.card.player?.destroy();
+        current = null;
+        emptyKey = key;
+        cardHost.replaceChildren(emptyState(emptyReason, ctx.lang, handlers));
         listHost.replaceChildren();
         return;
       }
 
+      emptyKey = "";
+      const hadFocus = container.contains(document.activeElement);
       if (current !== null && current.camId !== focused.id) {
         current.card.player?.destroy();
         current = null;
@@ -384,19 +433,20 @@ export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
       paintOverview(current.card, focused, ctx);
       paintActions(current.card, focused, ctx);
 
-      const rest = selected.slice(1);
-      if (rest.length === 0) {
-        listHost.replaceChildren();
-        return;
+      paintList(selected.slice(1), ctx);
+
+      // "これを見る" and "近くの配信中のカメラへ" vanish as they are pressed. Focus follows to the
+      // name of the camera they opened. After a close it is left alone, because the notice with
+      // the undo takes it (notice.ts).
+      const closedLead = !shown.includes(before[0] ?? "") && before.includes(focused.id);
+      if (
+        hadFocus &&
+        focused.id !== before[0] &&
+        !closedLead &&
+        focusWasLost(document.activeElement, document.body)
+      ) {
+        current.card.title.focus({ preventScroll: true });
       }
-      const list = document.createElement("section");
-      list.className = "openlist";
-      const heading = document.createElement("h3");
-      heading.className = "openlist__title";
-      heading.textContent = t("alsoOpen", ctx.lang);
-      list.append(heading);
-      for (const cam of rest) list.append(buildRow(cam, ctx));
-      listHost.replaceChildren(list);
     },
   };
 }

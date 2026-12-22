@@ -11,14 +11,25 @@
 // pass hourCycle only.
 const FORMAT_OPTIONS = { hourCycle: "h23" } as const;
 
+/**
+ * One formatter per time zone. Building one is the expensive part, and the "most watching" list
+ * formats a time for every live camera (well over a thousand rows) on each clock tick.
+ */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
 /** Returns the local time in 24-hour notation ("21:00"). */
 export function formatLocalTime(date: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    ...FORMAT_OPTIONS,
-  }).format(date);
+  let clock = clocks.get(timeZone);
+  if (clock === undefined) {
+    clock = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      ...FORMAT_OPTIONS,
+    });
+    clocks.set(timeZone, clock);
+  }
+  return clock.format(date);
 }
 
 /** The local "hour" (0-23). */

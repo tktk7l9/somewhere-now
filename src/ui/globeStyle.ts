@@ -238,6 +238,18 @@ export function globeStyle(lang: Lang): GlobeStyleJson {
         id: "cams-point",
         type: "circle",
         source: "cams",
+        // Many cameras share one coordinate and the globe has no clusters. The one that is open,
+        // then the live ones, are drawn on top, so a press on the pile reaches something to watch.
+        layout: {
+          "circle-sort-key": [
+            "case",
+            [">", ["get", "selected"], 0],
+            2,
+            ["==", ["get", "status"], "live"],
+            1,
+            0,
+          ],
+        },
         paint: {
           "circle-pitch-alignment": "viewport",
           "circle-radius": [

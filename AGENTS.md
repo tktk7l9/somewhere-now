@@ -160,7 +160,8 @@ the threshold is not actually biting, add unreachable code on purpose and confir
 - **YouTube Data API**: the key lives only in the Worker's secret. Quota is accumulated per day in the quota ledger in KV and
   stopped by `DAILY_UNIT_BUDGET`. The limit is not "taken care of in operations"; it is built into the code.
 - **OpenStreetMap tiles**: do not remove the attribution. Apply the CSS filter to the tile images only.
-- **Open-Meteo**: no key needed. Call it only for the one selected camera, and cache the result in memory.
+- **Open-Meteo**: no key needed. Call it only for the one selected camera, and keep the result in memory for 15 minutes
+  (the interval at which Open-Meteo refreshes "current"; a failure is asked again after 1 minute).
 
 ## CSP
 

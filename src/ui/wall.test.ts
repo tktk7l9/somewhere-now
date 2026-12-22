@@ -219,6 +219,29 @@ describe("createWall", () => {
 
   // A cell used to show only its name; taking one camera off the wall meant going back to the
   // map and finding "閉じる" in the panel (SHIG 8, 23, 60).
+  it("gives sound to a cell that became the lead while it was waiting to start", () => {
+    const { container, wall } = setup();
+    wall.update([TOKYO, REYKJAVIK], new Map(), "ja", false);
+    vi.advanceTimersByTime(0);
+    // The lead is closed and the sound turned on before the second player has started.
+    wall.update([REYKJAVIK], new Map(), "ja", true);
+    vi.advanceTimersByTime(1500);
+    const frame = container.querySelector("iframe")!;
+    expect(new URL(frame.src).searchParams.get("mute")).toBe("0");
+    expect(screen.getByRole("button", { name: "音を出す" }).hidden).toBe(false);
+  });
+
+  it("puts a camera taken back with undo at its old place without moving a running player", () => {
+    const { container, wall } = setup();
+    wall.update([REYKJAVIK], new Map(), "ja", false);
+    vi.advanceTimersByTime(0);
+    const running = container.querySelector("iframe")!;
+    wall.update([TOKYO, REYKJAVIK], new Map(), "ja", false);
+    const cells = [...container.querySelectorAll<HTMLElement>(".wall__cell")];
+    expect(cells.map((cell) => cell.style.order)).toEqual(["1", "0"]);
+    expect(container.querySelector("iframe")).toBe(running);
+  });
+
   it("closes one camera from its own cell", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { wall, onClose } = setup();
