@@ -115,6 +115,7 @@ describe("filterCams", () => {
   const ctx = {
     states,
     nightIds: new Set(["zoo"]),
+    sunLowIds: new Set(["shibuya-crossing"]),
     favoriteIds: new Set(["zoo"]),
     broadcastIds: new Set<string>(),
   };
@@ -141,6 +142,10 @@ describe("filterCams", () => {
 
   it("filters by night places only", () => {
     expect(filterCams(cams, ctx, { nightOnly: true })).toEqual([zoo]);
+  });
+
+  it("filters by places around sunrise and sunset only", () => {
+    expect(filterCams(cams, ctx, { sunLowOnly: true })).toEqual([tokyo]);
   });
 
   it("filters by favorites only", () => {

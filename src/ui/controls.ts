@@ -203,6 +203,7 @@ export function createControls(container: HTMLElement, handlers: ControlHandlers
         state.categories.join(","),
         state.liveOnly,
         state.nightOnly,
+        state.sunLowOnly,
         state.favoritesOnly,
         state.broadcasts,
       ].join("\u0000");
@@ -222,8 +223,16 @@ export function createControls(container: HTMLElement, handlers: ControlHandlers
         chip(t("liveOnly", lang), state.liveOnly, () =>
           handlers.onChange({ liveOnly: !state.liveOnly }),
         ),
+        // Night and low sun answer the same question (what light is there now), so turning one on
+        // turns the other off instead of leaving the thin overlap of the two.
         chip(t("nightOnly", lang), state.nightOnly, () =>
-          handlers.onChange({ nightOnly: !state.nightOnly }),
+          handlers.onChange({ nightOnly: !state.nightOnly, sunLowOnly: false }),
+        ),
+        chip(
+          t("sunLowOnly", lang),
+          state.sunLowOnly,
+          () => handlers.onChange({ sunLowOnly: !state.sunLowOnly, nightOnly: false }),
+          t("sunLowOnlyHint", lang),
         ),
         chip(t("favoritesOnly", lang), state.favoritesOnly, () =>
           handlers.onChange({ favoritesOnly: !state.favoritesOnly }),

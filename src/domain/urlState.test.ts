@@ -5,6 +5,7 @@ const DEFAULTS: ViewState = {
   categories: [],
   liveOnly: false,
   nightOnly: false,
+  sunLowOnly: false,
   favoritesOnly: false,
   globe: false,
   watching: false,
@@ -116,6 +117,12 @@ describe("toSearchString", () => {
     expect(params.get("watching")).toBe("1");
   });
 
+  it("carries lowsun=1 only while the sunrise and sunset filter is on", () => {
+    expect(toSearchString({ ...DEFAULTS, sunLowOnly: true })).toBe("?lowsun=1");
+    expect(parseUrlState("?lowsun=1").sunLowOnly).toBe(true);
+    expect(parseUrlState("").sunLowOnly).toBe(false);
+  });
+
   it("carries bc=1 only while broadcasts are shown", () => {
     expect(toSearchString({ ...DEFAULTS, broadcasts: true })).toBe("?bc=1");
     expect(toSearchString(DEFAULTS)).toBe("");
@@ -129,6 +136,7 @@ describe("toSearchString", () => {
       categories: ["harbor"],
       liveOnly: true,
       nightOnly: true,
+      sunLowOnly: true,
       favoritesOnly: true,
       globe: true,
       watching: true,

@@ -13,6 +13,8 @@ export interface ViewState {
   categories: CamCategory[];
   liveOnly: boolean;
   nightOnly: boolean;
+  /** Only places around sunrise or sunset now. */
+  sunLowOnly: boolean;
   favoritesOnly: boolean;
   /** Globe view. The default is the flat map. */
   globe: boolean;
@@ -50,6 +52,7 @@ export function parseUrlState(search: string): ViewState {
     categories,
     liveOnly: params.get("live") === "1",
     nightOnly: params.get("night") === "1",
+    sunLowOnly: params.get("lowsun") === "1",
     favoritesOnly: params.get("fav") === "1",
     globe: params.get("globe") === "1",
     watching: params.get("watching") === "1",
@@ -70,6 +73,7 @@ export function toSearchString(state: ViewState): string {
   if (state.categories.length > 0) params.set("cat", state.categories.join(","));
   if (state.liveOnly) params.set("live", "1");
   if (state.nightOnly) params.set("night", "1");
+  if (state.sunLowOnly) params.set("lowsun", "1");
   if (state.favoritesOnly) params.set("fav", "1");
   if (state.globe) params.set("globe", "1");
   if (state.watching) params.set("watching", "1");

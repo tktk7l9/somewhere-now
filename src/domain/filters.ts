@@ -3,7 +3,10 @@
 
 import type { ViewState } from "./urlState";
 
-type FilterFields = Pick<ViewState, "categories" | "liveOnly" | "nightOnly" | "favoritesOnly" | "query">;
+type FilterFields = Pick<
+  ViewState,
+  "categories" | "liveOnly" | "nightOnly" | "sunLowOnly" | "favoritesOnly" | "query"
+>;
 
 /** The number of conditions in effect now. */
 export function activeFilterCount(state: FilterFields): number {
@@ -11,6 +14,7 @@ export function activeFilterCount(state: FilterFields): number {
     state.categories.length +
     (state.liveOnly ? 1 : 0) +
     (state.nightOnly ? 1 : 0) +
+    (state.sunLowOnly ? 1 : 0) +
     (state.favoritesOnly ? 1 : 0) +
     (state.query === "" ? 0 : 1)
   );
@@ -18,7 +22,14 @@ export function activeFilterCount(state: FilterFields): number {
 
 /** A patch that turns every filter off. View, language and display mode stay as they are. */
 export function clearedFilters(): FilterFields {
-  return { categories: [], liveOnly: false, nightOnly: false, favoritesOnly: false, query: "" };
+  return {
+    categories: [],
+    liveOnly: false,
+    nightOnly: false,
+    sunLowOnly: false,
+    favoritesOnly: false,
+    query: "",
+  };
 }
 
 /** Why "Take me somewhere" found nothing to pick, so the notice can say it plainly (SHIG 55). */

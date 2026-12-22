@@ -162,6 +162,8 @@ export interface CamFilter {
   categories?: readonly CamCategory[];
   liveOnly?: boolean;
   nightOnly?: boolean;
+  /** Only places where the sun is rising or setting now. */
+  sunLowOnly?: boolean;
   favoritesOnly?: boolean;
   /** Also show "broadcasts" (TV, radio, cartoons). Unspecified = hidden by default. */
   broadcasts?: boolean;
@@ -172,6 +174,8 @@ export interface FilterContext {
   states: ReadonlyMap<string, PublicCamState>;
   /** ids of cameras whose place is currently in night. */
   nightIds: ReadonlySet<string>;
+  /** ids of cameras whose place is currently around sunrise or sunset. */
+  sunLowIds: ReadonlySet<string>;
   favoriteIds: ReadonlySet<string>;
   /** ids of streams that are not cameras: TV, radio, cartoons, etc. (domain/broadcast.ts). */
   broadcastIds: ReadonlySet<string>;
@@ -220,6 +224,7 @@ export function filterCams(
     if (categories.length > 0 && !categories.includes(cam.category)) return false;
     if (filter.liveOnly && ctx.states.get(cam.id)?.status !== "live") return false;
     if (filter.nightOnly && !ctx.nightIds.has(cam.id)) return false;
+    if (filter.sunLowOnly && !ctx.sunLowIds.has(cam.id)) return false;
     if (filter.favoritesOnly && !ctx.favoriteIds.has(cam.id)) return false;
     if (!filter.broadcasts && ctx.broadcastIds.has(cam.id)) return false;
     if (words.length > 0) {

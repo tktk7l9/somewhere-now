@@ -1,5 +1,6 @@
 import {
   isNightAt,
+  isSunLowAt,
   nightPolygon,
   nightPolygonGeoJSON,
   subsolarPoint,
@@ -171,6 +172,28 @@ describe("isNightAt", () => {
 
   it("is midnight sun at the North Pole at the June solstice", () => {
     expect(isNightAt(new Date("2026-06-21T15:00:00Z"), { lat: 85, lng: 0 })).toBe(false);
+  });
+});
+
+describe("isSunLowAt", () => {
+  const TOKYO = { lat: 35.68, lng: 139.76 };
+
+  // Around the June solstice the sun rises in Tokyo at about 4:25 and sets at about 19:00 (JST).
+  it.each([
+    ["sunrise", "2026-06-20T19:25:00Z", true],
+    ["sunset", "2026-06-21T10:00:00Z", true],
+    ["half an hour before sunrise", "2026-06-20T18:57:00Z", true],
+    ["two hours after sunrise", "2026-06-20T21:25:00Z", false],
+    ["noon", "2026-06-21T03:00:00Z", false],
+    ["midnight", "2026-06-21T15:00:00Z", false],
+  ])("at %s in Tokyo", (_, at, low) => {
+    expect(isSunLowAt(new Date(at), TOKYO)).toBe(low);
+  });
+
+  it("lasts for hours where the sun skims the horizon", () => {
+    // Longyearbyen in mid-October: the sun is never more than a few degrees up.
+    expect(isSunLowAt(new Date("2026-10-15T11:00:00Z"), { lat: 78.22, lng: 15.64 })).toBe(true);
+    expect(isSunLowAt(new Date("2026-10-15T13:00:00Z"), { lat: 78.22, lng: 15.64 })).toBe(true);
   });
 });
 
