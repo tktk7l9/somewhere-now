@@ -97,14 +97,43 @@ describe("api client", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it("returns null on an error status or network failure and does not retry it", async () => {
-      route({ meteo: () => json({}, { status: 500 }) });
-      expect(await client.fetchWeather(1, 2)).toBeNull();
-      expect(await client.fetchWeather(1, 2)).toBeNull();
+    it("shares one request between redraws that ask before it answered", async () => {
+      route({ meteo: () => json({ current: { temperature_2m: 1, weather_code: 0, is_day: 1 } }) });
+      const [a, b] = await Promise.all([client.fetchWeather(5, 6), client.fetchWeather(5, 6)]);
+      expect(a).toBe(b);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
 
-      fetchMock.mockRejectedValueOnce(new TypeError("offline"));
-      expect(await client.fetchWeather(3, 4)).toBeNull();
+    it("asks again after 15 minutes, because the panel shows the weather now", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-01T00:00:00Z") });
+      try {
+        let temperature = 10;
+        route({ meteo: () => json({ current: { temperature_2m: temperature, weather_code: 0, is_day: 1 } }) });
+        await client.fetchWeather(5, 6);
+        temperature = 20;
+        vi.setSystemTime(new Date("2026-06-01T00:14:00Z"));
+        expect((await client.fetchWeather(5, 6))?.temperatureC).toBe(10);
+        vi.setSystemTime(new Date("2026-06-01T00:15:00Z"));
+        expect((await client.fetchWeather(5, 6))?.temperatureC).toBe(20);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("returns null on a failure and tries again a minute later, not on every redraw", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-01T00:00:00Z") });
+      try {
+        route({ meteo: () => json({}, { status: 500 }) });
+        expect(await client.fetchWeather(1, 2)).toBeNull();
+        expect(await client.fetchWeather(1, 2)).toBeNull();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        vi.setSystemTime(new Date("2026-06-01T00:01:00Z"));
+        fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+        expect(await client.fetchWeather(1, 2)).toBeNull();
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -167,6 +196,19 @@ describe("api client", () => {
       expect(await client.fetchPlaceOverview(1, 2, "ja", { ja: "\"", en: "\"" })).toBeNull();
       // Named searches are skipped when the name is empty: one ja + one en.
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("remembers that a place has no article, but asks again after a failed lookup", async () => {
+      route({ enWiki: () => json({ query: {} }) });
+      expect(await client.fetchPlaceOverview(1, 2, "en", NAME)).toBeNull();
+      const asked = fetchMock.mock.calls.length;
+      expect(await client.fetchPlaceOverview(1, 2, "en", NAME)).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(asked);
+
+      route({ enWiki: () => json({}, { status: 503 }) });
+      expect(await client.fetchPlaceOverview(3, 4, "en", NAME)).toBeNull();
+      route({ enWiki: () => wiki("Shibuya", "Shibuya is a ward.") });
+      expect((await client.fetchPlaceOverview(3, 4, "en", NAME))?.title).toBe("Shibuya");
     });
 
     it("survives a network failure during the search", async () => {

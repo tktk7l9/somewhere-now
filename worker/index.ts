@@ -177,6 +177,19 @@ async function buildCamsResponse(env: Env, ctx: ExecutionContext): Promise<Respo
 }
 
 /**
+ * Whether If-None-Match names this version, by the weak comparison RFC 9110 asks for.
+ *
+ * The edge turns a strong ETag into a weak one when it compresses the response, and browsers then
+ * send back `W/"..."`. Compared as plain strings the two never match, and the whole body goes out
+ * on every poll.
+ */
+function matchesEtag(ifNoneMatch: string | null, etag: string): boolean {
+  if (ifNoneMatch === null) return false;
+  const opaque = (tag: string): string => tag.trim().replace(/^W\//, "");
+  return ifNoneMatch.split(",").some((tag) => opaque(tag) === opaque(etag));
+}
+
+/**
  * /api/cams.
  *
  * 3 layers take effect, and the lower ones are more certain:
@@ -205,7 +218,7 @@ async function camsResponse(
   }
 
   const etag = response.headers.get("etag");
-  if (etag !== null && request.headers.get("if-none-match") === etag) {
+  if (etag !== null && matchesEtag(request.headers.get("if-none-match"), etag)) {
     // A 304 carries no body. Return only the headers needed to judge the version.
     return new Response(null, {
       status: 304,

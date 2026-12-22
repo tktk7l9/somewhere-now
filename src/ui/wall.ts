@@ -134,7 +134,13 @@ export function createWall(
     cells.delete(camId);
   }
 
-  let latest: ReadonlyMap<string, PublicCamState> = new Map();
+  /** What the last update asked for. A cell that starts later must follow this, not its own past. */
+  let latest: {
+    selected: readonly Cam[];
+    states: ReadonlyMap<string, PublicCamState>;
+    lang: Lang;
+    soundOn: boolean;
+  } = { selected: [], states: new Map(), lang: "ja", soundOn: false };
 
   return {
     update(
@@ -143,7 +149,7 @@ export function createWall(
       lang: Lang,
       soundOn: boolean,
     ): void {
-      latest = states;
+      latest = { selected, states, lang, soundOn };
       const keep = new Set(selected.map((cam) => cam.id));
       for (const camId of [...cells.keys()]) {
         if (!keep.has(camId)) drop(camId);
@@ -157,6 +163,7 @@ export function createWall(
       selected.forEach((cam, index) => {
         const existing = cells.get(cam.id);
         if (existing !== undefined) {
+          existing.root.style.order = String(index);
           paintBar(existing, cam, index, lang, soundOn);
           existing.player?.setTitle(camName(cam.name, lang));
           existing.player?.setMuted(!(soundOn && index === 0));
@@ -169,6 +176,9 @@ export function createWall(
         // Place the frame and caption immediately, and start only the videos one after another.
         const root = document.createElement("div");
         root.className = "wall__cell";
+        // A camera taken back with undo returns to its old place. Cells are ordered by style
+        // because moving one in the DOM would reload its player.
+        root.style.order = String(index);
         const bar = document.createElement("div");
         bar.className = "wall__bar";
         const caption = document.createElement("span");
@@ -199,7 +209,10 @@ export function createWall(
         cell.timer = window.setTimeout(() => {
           cell.timer = null;
           if (!root.isConnected) return;
-          syncCell(cell, cam, latest.get(cam.id), index, lang, soundOn);
+          // By now the lead may have been closed (making this the one with sound), or the sound or
+          // the language switched.
+          const at = latest.selected.findIndex((item) => item.id === cam.id);
+          syncCell(cell, cam, latest.states.get(cam.id), at, latest.lang, latest.soundOn);
         }, newcomers * STAGGER_MS);
         newcomers += 1;
       });

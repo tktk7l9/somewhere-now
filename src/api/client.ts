@@ -49,33 +49,45 @@ export async function fetchCamStates(): Promise<StatePayload | null> {
   }
 }
 
-const weatherCache = new Map<string, Weather | null>();
+/** Open-Meteo refreshes "current" every 15 minutes. The panel says "now", so follow it. */
+const WEATHER_TTL_MS = 15 * 60_000;
+/** A failure is asked again sooner, but not on every redraw. */
+const WEATHER_RETRY_MS = 60_000;
 
+const weatherCache = new Map<string, { until: number; weather: Promise<Weather | null> }>();
+
+async function requestWeather(url: string): Promise<Weather | null> {
+  try {
+    const res = await fetch(url);
+    return res.ok ? parseWeather(await res.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The promise itself is kept, so redraws while the first request is on its way share it. */
 export async function fetchWeather(lat: number, lng: number): Promise<Weather | null> {
   const url = openMeteoUrl(lat, lng);
   const cached = weatherCache.get(url);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined && Date.now() < cached.until) return cached.weather;
 
-  let weather: Weather | null = null;
-  try {
-    const res = await fetch(url);
-    if (res.ok) weather = parseWeather(await res.json());
-  } catch {
-    weather = null;
-  }
-  weatherCache.set(url, weather);
+  const entry = { until: Date.now() + WEATHER_TTL_MS, weather: requestWeather(url) };
+  weatherCache.set(url, entry);
+  const weather = await entry.weather;
+  if (weather === null) entry.until = Date.now() + WEATHER_RETRY_MS;
   return weather;
 }
 
 const overviewCache = new Map<string, PlaceOverview | null>();
 
-async function lookupOverview(url: string): Promise<PlaceOverview | null> {
+/** `null` means Wikipedia answered and has no article; "failed" means it did not answer. */
+async function lookupOverview(url: string): Promise<PlaceOverview | null | "failed"> {
   try {
     const res = await fetch(url);
-    if (!res.ok) return null;
+    if (!res.ok) return "failed";
     return parsePlaceOverview(await res.json());
   } catch {
-    return null;
+    return "failed";
   }
 }
 
@@ -95,7 +107,7 @@ async function localizeToJapanese(place: PlaceOverview): Promise<PlaceOverview> 
 
   if (place.jaTitle !== undefined) {
     const ja = await lookupOverview(wikipediaExtractUrl(place.jaTitle, "ja"));
-    if (ja !== null && looksJapanese(ja.extract)) return ja;
+    if (ja !== null && ja !== "failed" && looksJapanese(ja.extract)) return ja;
   }
 
   const extract = await translateToJapanese(place.extract);
@@ -132,11 +144,18 @@ export async function fetchPlaceOverview(
   }
 
   let overview: PlaceOverview | null = null;
+  let failed = false;
   for (const url of attempts) {
-    overview = await lookupOverview(url);
-    if (overview !== null) break;
+    const found = await lookupOverview(url);
+    if (found === "failed") failed = true;
+    else if (found !== null) {
+      overview = found;
+      break;
+    }
   }
   if (overview !== null && lang === "ja") overview = await localizeToJapanese(overview);
-  overviewCache.set(key, overview);
+  // "No article" is worth remembering; a dropped connection is not, or the place would stay
+  // without a description until the page is reloaded.
+  if (overview !== null || !failed) overviewCache.set(key, overview);
   return overview;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coalesced } from "./coalesce";
+import { coalesced, sameItems } from "./coalesce";
 
 /** A fake scheduler that is flushed by hand. */
 function manualScheduler(): { schedule: (cb: () => void) => void; flush: () => void } {
@@ -59,5 +59,17 @@ describe("coalesced", () => {
     flush();
 
     expect(runs).toBe(0);
+  });
+});
+
+describe("sameItems", () => {
+  it("compares length, order and identity", () => {
+    const a = { id: "a" };
+    const b = { id: "b" };
+    expect(sameItems([a, b], [a, b])).toBe(true);
+    expect(sameItems([], [])).toBe(true);
+    expect(sameItems([a, b], [b, a])).toBe(false);
+    expect(sameItems([a], [a, b])).toBe(false);
+    expect(sameItems([a], [{ id: "a" }])).toBe(false);
   });
 });

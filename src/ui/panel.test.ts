@@ -42,6 +42,7 @@ function setup() {
     onUnplayable: vi.fn(),
     onWatchNearest: vi.fn(),
     onClearFilters: vi.fn(),
+    onReload: vi.fn(),
   };
   const panel = createPanel(container, handlers as unknown as PanelHandlers);
   return { container, panel, handlers };
@@ -79,6 +80,26 @@ describe("createPanel", () => {
     expect(screen.queryByRole("heading")).toBeNull();
     await user.click(screen.getByRole("button", { name: "絞り込みを解除" }));
     expect(handlers.onClearFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the camera list did not load and offers to load it again", async () => {
+    const user = userEvent.setup();
+    const { panel, handlers } = setup();
+    panel.update([], ctx(), "notLoaded");
+    expect(screen.getByText(/カメラの一覧を読み込めませんでした/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+    expect(handlers.onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves an unchanged empty surface alone, so its button keeps focus", () => {
+    const { panel } = setup();
+    panel.update([], ctx(), "noMatch");
+    const clear = screen.getByRole("button", { name: "絞り込みを解除" });
+    clear.focus();
+    panel.update([], ctx({ now: new Date(NOW.getTime() + 60_000) }), "noMatch");
+    expect(document.activeElement).toBe(clear);
+    panel.update([], ctx({ lang: "en" }), "noMatch");
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
   });
 
   it("plays the lead camera muted and shows its place, time and viewers", () => {
@@ -394,6 +415,59 @@ describe("createPanel", () => {
       }),
     );
     expect(handlers.onUnplayable).toHaveBeenCalledWith("kilauea");
+  });
+
+  describe("keyboard focus", () => {
+    it("stays on the pressed control across redraws", () => {
+      const { panel } = setup();
+      panel.update([TOKYO, REYKJAVIK], ctx());
+      screen.getByRole("button", { name: "お気に入り" }).focus();
+      panel.update([TOKYO, REYKJAVIK], ctx({ favoriteIds: new Set(["tokyo"]) }));
+      const favorite = screen.getByRole("button", { name: "お気に入り" });
+      expect(document.activeElement).toBe(favorite);
+      expect(favorite.getAttribute("aria-pressed")).toBe("true");
+
+      screen.getByRole("button", { name: "これを見る" }).focus();
+      panel.update([TOKYO, REYKJAVIK], ctx({ now: new Date(NOW.getTime() + 60_000) }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "これを見る" }));
+    });
+
+    it("follows to the name of the camera that became the lead", () => {
+      const { panel } = setup();
+      panel.update([TOKYO, REYKJAVIK], ctx());
+      screen.getByRole("button", { name: "これを見る" }).focus();
+      panel.update([REYKJAVIK, TOKYO], ctx());
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "レイキャビクの港" }));
+    });
+
+    it("is left to the undo notice after a close", () => {
+      const { panel } = setup();
+      panel.update([TOKYO, REYKJAVIK], ctx());
+      document.querySelector<HTMLElement>(".chip--close")!.focus();
+      panel.update([REYKJAVIK], ctx());
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("is not pulled into the panel when a camera is opened from elsewhere", () => {
+      const { panel } = setup();
+      panel.update([TOKYO], ctx());
+      panel.update([REYKJAVIK, TOKYO], ctx());
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
+  it("keeps the last weather on screen while a newer reading is on its way", async () => {
+    api.fetchWeather.mockResolvedValueOnce({ code: 0, isDay: true, temperatureC: 21 });
+    const { panel } = setup();
+    panel.update([TOKYO], ctx());
+    await screen.findByText(/快晴 21°C/);
+
+    let resolve: (w: Weather | null) => void = () => {};
+    api.fetchWeather.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    panel.update([TOKYO], ctx());
+    expect(screen.getByText(/快晴 21°C/)).toBeTruthy();
+    resolve({ code: 3, isDay: true, temperatureC: 18 });
+    expect(await screen.findByText(/曇り 18°C/)).toBeTruthy();
   });
 
   it("exposes the scroll area for the bottom sheet", () => {

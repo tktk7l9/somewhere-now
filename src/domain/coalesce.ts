@@ -8,6 +8,15 @@
 // mandatory).
 
 /**
+ * Whether two lists hold the same items in the same order. The setters above run on every screen
+ * update (the clock tick, the sound switch), and most of those change nothing on the map; this is
+ * how a view tells that it has nothing to redraw.
+ */
+export function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
+
+/**
  * Returns a function that coalesces requests to run `run`. `schedule` decides the unit of
  * coalescing (default is a microtask = all requests made in the same flow of execution become 1
  * run).
