@@ -11,7 +11,7 @@ import { filterCams, pickRandom, rankLiveByViewers, type Cam, type PublicCamStat
 import { decodeFavorites, encodeFavorites, toggleFavorite } from "./domain/favorites";
 import { activeFilterCount, clearedFilters, emptyPickReason } from "./domain/filters";
 import { nearestCam, requestLocation, viewportForLocation } from "./domain/locate";
-import { isNightAt } from "./domain/terminator";
+import { isNightAt, isSunLowAt } from "./domain/terminator";
 import { MAX_VIEW, parseUrlState, toSearchString, type ViewState } from "./domain/urlState";
 import { closeCam, reopenCam } from "./domain/viewEdit";
 import { fetchCamStates, fetchCams } from "./api/client";
@@ -132,6 +132,7 @@ export function startApp(root: HTMLElement): void {
   let wallOpen = false;
   let now = new Date();
   let nightIds = new Set<string>();
+  let sunLowIds = new Set<string>();
   // ids of broadcasts (TV, radio, cartoons, etc.). Built once when the master list arrives.
   let broadcasts = new Set<string>();
   // No sound by default. The app is opened between tasks at work, so sounding the moment
@@ -146,15 +147,16 @@ export function startApp(root: HTMLElement): void {
   // always shows it open). Not carried in the URL — it is not state to share, but a local convenience.
   let filtersOpen = false;
 
-  function recomputeNight(): void {
+  function recomputeLight(): void {
     nightIds = new Set(cams.filter((cam) => isNightAt(now, cam)).map((cam) => cam.id));
+    sunLowIds = new Set(cams.filter((cam) => isSunLowAt(now, cam)).map((cam) => cam.id));
   }
-  recomputeNight();
+  recomputeLight();
 
   const visibleCams = (): Cam[] =>
     filterCams(
       cams,
-      { states, nightIds, favoriteIds: new Set(favorites), broadcastIds: broadcasts },
+      { states, nightIds, sunLowIds, favoriteIds: new Set(favorites), broadcastIds: broadcasts },
       view,
     );
 
@@ -494,7 +496,7 @@ export function startApp(root: HTMLElement): void {
     // Including liveOnly makes the denominator equal to the numerator, so it is always N / N.
     const scoped = filterCams(
       cams,
-      { states, nightIds, favoriteIds: new Set(favorites), broadcastIds: broadcasts },
+      { states, nightIds, sunLowIds, favoriteIds: new Set(favorites), broadcastIds: broadcasts },
       { ...view, liveOnly: false },
     );
     const live = scoped.filter((cam) => states.get(cam.id)?.status === "live").length;
@@ -688,7 +690,7 @@ export function startApp(root: HTMLElement): void {
     cams = loaded;
     byId = new Map(loaded.map((cam) => [cam.id, cam]));
     broadcasts = broadcastIds(loaded);
-    recomputeNight();
+    recomputeLight();
     // A shared link can outlive its camera. Say so instead of opening an empty panel (SHIG 55, 59).
     const listed = view.view.filter((id) => byId.has(id));
     if (listed.length < view.view.length) {
@@ -734,7 +736,7 @@ export function startApp(root: HTMLElement): void {
 
   everyWhileVisible(TICK_MS, () => {
     now = new Date();
-    recomputeNight();
+    recomputeLight();
     mapView.drawTerminator(now);
     globeView?.drawTerminator(now);
     render();

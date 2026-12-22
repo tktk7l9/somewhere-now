@@ -131,3 +131,11 @@ export function nightPolygonGeoJSON(
 export function isNightAt(date: Date, loc: GeoLocation): boolean {
   return sunAltitude(date, loc) < 0;
 }
+
+/** Civil twilight ends 6° below the horizon; about as far above it the light stays golden. */
+const LOW_SUN_DEG = 6;
+
+/** Whether the sun is rising or setting there now: the sky is in its sunrise or sunset colours. */
+export function isSunLowAt(date: Date, loc: GeoLocation): boolean {
+  return Math.abs(sunAltitude(date, loc)) <= LOW_SUN_DEG;
+}

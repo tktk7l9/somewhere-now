@@ -20,6 +20,11 @@ const STRINGS = {
   filters: { ja: "絞り込み", en: "Filters" },
   liveOnly: { ja: "配信中だけ", en: "Live only" },
   nightOnly: { ja: "夜の場所だけ", en: "Night only" },
+  sunLowOnly: { ja: "朝焼け・夕焼け", en: "Low sun" },
+  sunLowOnlyHint: {
+    ja: "いま日の出・日の入りの前後の場所だけを出します。",
+    en: "Only places where the sun is rising or setting right now.",
+  },
   favoritesOnly: { ja: "お気に入りだけ", en: "Favorites" },
   showBroadcasts: { ja: "番組も出す", en: "Include broadcasts" },
   showBroadcastsHint: {

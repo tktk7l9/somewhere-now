@@ -7,7 +7,7 @@ describe("activeFilterCount", () => {
   });
 
   it("counts each category, each flag and the search", () => {
-    expect(activeFilterCount(parseUrlState("?cat=city,nature&live=1&night=1&fav=1&q=tokyo"))).toBe(6);
+    expect(activeFilterCount(parseUrlState("?cat=city,nature&live=1&night=1&lowsun=1&fav=1&q=tokyo"))).toBe(7);
   });
 
   it("does not count view, language or display mode", () => {
@@ -17,7 +17,7 @@ describe("activeFilterCount", () => {
 
 describe("clearedFilters", () => {
   it("turns every filter off and leaves the rest alone", () => {
-    const state = parseUrlState("?cat=city&live=1&night=1&fav=1&q=x&cam=a&lang=en&globe=1");
+    const state = parseUrlState("?cat=city&live=1&night=1&lowsun=1&fav=1&q=x&cam=a&lang=en&globe=1");
     const cleared = { ...state, ...clearedFilters() };
     expect(activeFilterCount(cleared)).toBe(0);
     expect(cleared.view).toEqual(["a"]);

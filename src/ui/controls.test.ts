@@ -88,9 +88,23 @@ describe("createControls", () => {
     await user.click(screen.getByRole("button", { name: "配信中だけ" }));
     expect(handlers.onChange).toHaveBeenLastCalledWith({ liveOnly: true });
     await user.click(screen.getByRole("button", { name: "夜の場所だけ" }));
-    expect(handlers.onChange).toHaveBeenLastCalledWith({ nightOnly: false });
+    expect(handlers.onChange).toHaveBeenLastCalledWith({ nightOnly: false, sunLowOnly: false });
     await user.click(screen.getByRole("button", { name: "お気に入りだけ" }));
     expect(handlers.onChange).toHaveBeenLastCalledWith({ favoritesOnly: true });
+  });
+
+  it("swaps between night and low sun instead of keeping their overlap", async () => {
+    const user = userEvent.setup();
+    const { handlers, render } = setup();
+    render(state({ nightOnly: true }));
+    await user.click(screen.getByRole("button", { name: /^朝焼け・夕焼け/ }));
+    expect(handlers.onChange).toHaveBeenLastCalledWith({ sunLowOnly: true, nightOnly: false });
+
+    render(state({ sunLowOnly: true }));
+    expect(pressed(/^朝焼け・夕焼け/)).toBe("true");
+    expect(pressed("夜の場所だけ")).toBe("false");
+    await user.click(screen.getByRole("button", { name: "夜の場所だけ" }));
+    expect(handlers.onChange).toHaveBeenLastCalledWith({ nightOnly: true, sunLowOnly: false });
   });
 
   it("routes the mode chips to their handlers", async () => {
