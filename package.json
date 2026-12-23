@@ -29,7 +29,7 @@
     "effect": "^4.1.2",
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^2.0.0",
-    "maplibre-gl": "^6.23.0"
+    "maplibre-gl": "^6.23.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
@@ -42,6 +42,6 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.0.0",
-    "wrangler": "^4.176.1"
+    "wrangler": "^4.177.0"
   }
 }
