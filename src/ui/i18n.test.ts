@@ -1,4 +1,12 @@
-import { closedNotice, clusterLabel, countryName, liveDialCaption, t, viewersText } from "./i18n";
+import {
+  closedNotice,
+  clusterLabel,
+  countryName,
+  liveDialCaption,
+  sunEventText,
+  t,
+  viewersText,
+} from "./i18n";
 
 describe("liveDialCaption", () => {
   it("puts the live count and the full catalog side by side when not filtered", () => {
@@ -82,6 +90,18 @@ describe("closedNotice", () => {
   it("names the camera that was closed", () => {
     expect(closedNotice("渋谷", "ja")).toBe("「渋谷」を閉じました");
     expect(closedNotice("Shibuya", "en")).toBe("Closed Shibuya");
+  });
+});
+
+describe("sunEventText", () => {
+  it("gives the local time and what is left until then", () => {
+    expect(sunEventText("sunset", "16:32", 48, "ja")).toBe("日の入り 16:32（あと48分）");
+    expect(sunEventText("sunrise", "06:48", 200, "ja")).toBe("日の出 06:48（あと3時間20分）");
+    expect(sunEventText("sunset", "16:32", 120, "ja")).toBe("日の入り 16:32（あと2時間）");
+    expect(sunEventText("sunset", "16:32", 0, "ja")).toBe("日の入り 16:32（いま）");
+    expect(sunEventText("sunset", "16:32", 48, "en")).toBe("Sunset 16:32 (in 48 min)");
+    expect(sunEventText("sunrise", "06:48", 200, "en")).toBe("Sunrise 06:48 (in 3 h 20 min)");
+    expect(sunEventText("sunrise", "06:48", 0, "en")).toBe("Sunrise 06:48 (now)");
   });
 });
 

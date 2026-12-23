@@ -283,6 +283,14 @@ export function resolvedVideoId(cam: Pick<Cam, "source">, state: PublicCamState 
 }
 
 /**
+ * Whether the camera films from the International Space Station. Its coordinates are those of
+ * mission control, so the sunrise there says nothing about the light in the picture.
+ */
+export function isInOrbit(cam: Pick<Cam, "id">): boolean {
+  return cam.id.startsWith("iss-");
+}
+
+/**
  * Whether opening a player makes sense. An unknown state still gets a try: the master's stream may
  * be fine, and the player reports back when it is not.
  */

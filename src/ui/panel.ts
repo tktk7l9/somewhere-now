@@ -3,13 +3,22 @@
 // Rebuilding the iframe on every redraw stops the stream and reconnects it, so the diff is taken by
 // camera id and cards that stay are not touched.
 
+import { minutesUntil, nextSunEvent } from "../astro/sunEvents";
 import type { Cam, PublicCamState } from "../domain/cams";
-import { canPlay, resolvedVideoId, youtubeLink } from "../domain/cams";
+import { canPlay, isInOrbit, resolvedVideoId, youtubeLink } from "../domain/cams";
 import { focusWasLost } from "../domain/focus";
 import { formatLocalTime, utcOffsetLabel } from "../domain/localTime";
 import { weatherIcon, weatherLabel, type Lang, type Weather } from "../domain/weather";
 import { fetchPlaceOverview, fetchWeather } from "../api/client";
-import { camName, categoryLabel, countryName, statusLabel, t, viewersText } from "./i18n";
+import {
+  camName,
+  categoryLabel,
+  countryName,
+  statusLabel,
+  sunEventText,
+  t,
+  viewersText,
+} from "./i18n";
 import { keyed, rebuildKeepingFocus } from "./keepFocus";
 import { mountPinLegend } from "./pin";
 import { createFallback, mountPlayer, type PlayerHandle } from "./player";
@@ -105,6 +114,13 @@ function chip(label: string, onClick: () => void, pressed?: boolean): HTMLButton
   if (pressed !== undefined) button.setAttribute("aria-pressed", String(pressed));
   button.addEventListener("click", onClick);
   return button;
+}
+
+/** When the light changes next at the camera's place, in its local time. */
+function sunLine(cam: Cam, ctx: PanelContext): string {
+  const { kind, at } = nextSunEvent(ctx.now, cam);
+  if (at === null) return t(kind === "sunrise" ? "sunStaysDown" : "sunStaysUp", ctx.lang);
+  return sunEventText(kind, formatLocalTime(at, cam.timeZone), minutesUntil(ctx.now, at), ctx.lang);
 }
 
 export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
@@ -253,6 +269,12 @@ export function createPanel(container: HTMLElement, handlers: PanelHandlers) {
     const offset = document.createElement("span");
     offset.textContent = utcOffsetLabel(ctx.now, cam.timeZone);
     card.readout.append(time, offset);
+
+    if (!isInOrbit(cam)) {
+      const sun = document.createElement("span");
+      sun.textContent = sunLine(cam, ctx);
+      card.readout.append(sun);
+    }
 
     if (state?.status === "live" && state.viewers !== null) {
       const viewers = document.createElement("span");

@@ -112,6 +112,10 @@ const STRINGS = {
   statusOffline: { ja: "配信していません", en: "Off air" },
   statusBlocked: { ja: "ここでは再生できません", en: "Can't play here" },
   statusUnknown: { ja: "状態を確認中", en: "Checking" },
+  sunrise: { ja: "日の出", en: "Sunrise" },
+  sunset: { ja: "日の入り", en: "Sunset" },
+  sunStaysDown: { ja: "24時間以内に日は昇りません", en: "No sunrise in the next 24 h" },
+  sunStaysUp: { ja: "24時間以内に日は沈みません", en: "No sunset in the next 24 h" },
   offlineBody: {
     ja: "この配信は今止まっています。次の確認で新しい配信が見つかれば戻ります。",
     en: "This stream is down. It returns when the next check finds a new one.",
@@ -223,6 +227,25 @@ export function liveDialCaption(
 export function viewersText(viewers: number, lang: Lang): string {
   const locale = lang === "ja" ? "ja-JP" : "en-US";
   return `${viewers.toLocaleString(locale)} ${t("viewers", lang)}`;
+}
+
+/** "Sunset 16:32 (in 48 min)". `time` is the local time of the place. */
+export function sunEventText(
+  kind: "sunrise" | "sunset",
+  time: string,
+  minutesLeft: number,
+  lang: Lang,
+): string {
+  const hours = Math.floor(minutesLeft / 60);
+  const minutes = minutesLeft % 60;
+  if (lang === "ja") {
+    const left = `${hours > 0 ? `${hours}時間` : ""}${minutes > 0 ? `${minutes}分` : ""}`;
+    return `${t(kind, lang)} ${time}（${left === "" ? "いま" : `あと${left}`}）`;
+  }
+  const left = [hours > 0 ? `${hours} h` : "", minutes > 0 ? `${minutes} min` : ""]
+    .filter((part) => part !== "")
+    .join(" ");
+  return `${t(kind, lang)} ${time} (${left === "" ? "now" : `in ${left}`})`;
 }
 
 /** The accessible name of a cluster button on the map: how many cameras it holds. */
