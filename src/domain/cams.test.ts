@@ -8,12 +8,14 @@ import {
   resolveEmbedUrl,
   resolvedVideoId,
   canPlay,
+  isInOrbit,
   youtubeLink,
   type Cam,
   type CamState,
   publicStates,
   storedState,
 } from "./cams";
+import { CAMS } from "../data/cams";
 
 const cam = (over: Partial<Cam> = {}): Cam => ({
   id: "shibuya-crossing",
@@ -386,6 +388,14 @@ describe("storedState", () => {
       "videoId",
       "viewers",
     ]);
+  });
+});
+
+describe("isInOrbit", () => {
+  it("is true only for the space station's cameras", () => {
+    const inOrbit = CAMS.filter(isInOrbit);
+    expect(inOrbit.map((cam) => cam.category)).toEqual(["space", "space"]);
+    expect(isInOrbit({ id: "issaquah-city" })).toBe(false);
   });
 });
 

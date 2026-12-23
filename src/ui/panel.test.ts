@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import type { PublicCamState } from "../domain/cams";
 import type { PlaceOverview } from "../domain/placeOverview";
 import type { Weather } from "../domain/weather";
-import { KILAUEA, REYKJAVIK, TOKYO, blocked, live, offline } from "./__fixtures__/cams";
+import { KILAUEA, REYKJAVIK, TOKYO, blocked, live, makeCam, offline } from "./__fixtures__/cams";
 import { createPanel, type PanelContext, type PanelHandlers } from "./panel";
 
 const api = vi.hoisted(() => ({
@@ -100,6 +100,31 @@ describe("createPanel", () => {
     expect(document.activeElement).toBe(clear);
     panel.update([], ctx({ lang: "en" }), "noMatch");
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  it("shows when the light changes next at the camera's place, in its local time", () => {
+    const { panel } = setup();
+    const at = (iso: string, lang: "ja" | "en" = "ja") => ctx({ now: new Date(iso), lang });
+    // Noon in Tokyo on 21 June 2026; the sun set there at 19:00.
+    panel.update([TOKYO], at("2026-06-21T03:00:00Z"));
+    expect(screen.getByText(/^日の入り 19:00（あと7時間）$/)).toBeTruthy();
+    panel.update([TOKYO], at("2026-06-21T15:00:00Z", "en"));
+    expect(screen.getByText(/^Sunrise 04:26 \(in 4 h 26 min\)$/)).toBeTruthy();
+  });
+
+  it("says when the sun does not rise or set in the next 24 hours", () => {
+    const { panel } = setup();
+    const tromso = makeCam("tromso", { lat: 69.65, lng: 18.96, timeZone: "Europe/Oslo", country: "NO" });
+    panel.update([tromso], ctx({ now: new Date("2026-06-21T12:00:00Z") }));
+    expect(screen.getByText("24時間以内に日は沈みません")).toBeTruthy();
+    panel.update([tromso], ctx({ now: new Date("2026-12-21T12:00:00Z") }));
+    expect(screen.getByText("24時間以内に日は昇りません")).toBeTruthy();
+  });
+
+  it("leaves the sun out for the space station, which circles the earth every 90 minutes", () => {
+    const { panel } = setup();
+    panel.update([makeCam("iss-earth", { category: "space" })], ctx());
+    expect(screen.queryByText(/日の(出|入り)/)).toBeNull();
   });
 
   it("plays the lead camera muted and shows its place, time and viewers", () => {
